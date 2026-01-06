@@ -1,59 +1,47 @@
 const express = require('express');
 const router = express.Router();
 const Entry = require('../models/Entry');
-const { protect } = require('../middleware/authMiddleware');
+const auth = require('../middleware/auth');
 
-// Get all entries for a user
-router.get('/', protect, async (req, res) => {
+// Get all entries for the logged-in user
+router.get('/', auth, async (req, res) => {
     try {
-        const entries = await Entry.find({ userId: req.user._id }).sort({ date: -1 });
+        const entries = await Entry.find({ user: req.user.userId }).sort({ date: -1 });
         res.json(entries);
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
 });
 
-// Add a new entry
-router.post('/', protect, async (req, res) => {
+// Add new entry
+router.post('/', auth, async (req, res) => {
     try {
-        const entry = new Entry({
+        // req.body contains { type, co2, date, tag, note, ...specifics }
+        const newEntry = new Entry({
             ...req.body,
-            userId: req.user._id,
+            user: req.user.userId // attached by auth middleware
         });
-        const savedEntry = await entry.save();
+
+        const savedEntry = await newEntry.save();
         res.status(201).json(savedEntry);
     } catch (err) {
-        res.status(500).json({ message: err.message });
+        res.status(400).json({ message: err.message });
     }
 });
 
-// Update an entry
-router.put('/:id', protect, async (req, res) => {
+// Delete entry
+router.delete('/:id', auth, async (req, res) => {
     try {
         const entry = await Entry.findById(req.params.id);
-        if (!entry) return res.status(404).json({ message: 'Entry not found' });
-        if (entry.userId.toString() !== req.user._id.toString()) {
-            return res.status(401).json({ message: 'User not authorized' });
+        if (!entry) return res.status(404).json({ message: 'Not found' });
+
+        // Ensure user owns this entry
+        if (entry.user.toString() !== req.user.userId) {
+            return res.status(401).json({ message: 'Not authorized' });
         }
 
-        const updatedEntry = await Entry.findByIdAndUpdate(req.params.id, req.body, { new: true });
-        res.json(updatedEntry);
-    } catch (err) {
-        res.status(500).json({ message: err.message });
-    }
-});
-
-// Delete an entry
-router.delete('/:id', protect, async (req, res) => {
-    try {
-        const entry = await Entry.findById(req.params.id);
-        if (!entry) return res.status(404).json({ message: 'Entry not found' });
-        if (entry.userId.toString() !== req.user._id.toString()) {
-            return res.status(401).json({ message: 'User not authorized' });
-        }
-
-        await entry.deleteOne();
-        res.json({ message: 'Entry removed' });
+        await Entry.findByIdAndDelete(req.params.id);
+        res.json({ message: 'Entry deleted' });
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
